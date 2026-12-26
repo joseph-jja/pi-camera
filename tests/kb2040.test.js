@@ -13,7 +13,7 @@ const sleep = async timeout => {
 
 try {
   ring.open();
-  console.log(ring.setBrightness(64));
+  console.log(ring.setBrightness(24));
   await sleep(1000);
   console.log(ring.setRed(180));
   await sleep(5000);
