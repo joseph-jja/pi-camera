@@ -1,6 +1,5 @@
 const fs = require('fs'),
-    exec = require('child_process').exec,
-    Gpio = require('onoff').Gpio,
+    { exec, spawn } = require('child_process'),
     messenger = require('messenger'),
     baseDir = __dirname,
     logger = require(`${baseDir}/libs/logger`)(__filename),
@@ -9,14 +8,16 @@ const fs = require('fs'),
     utilities = require(`${baseDir}/libs/utilities`);
 
 // constants
-// look at /sys/kernel/debug/gpio for pin mapping
-const sensorPin = 535, //23,
-    ledPin = 536, //24,
+// BCM line offsets on gpiochip0 (use `gpioinfo` to inspect chip/line mapping)
+const gpioChip = 'gpiochip0',
+    sensorPin = 23,
+    ledPin = 24,
     // module variables
     waitTime = 10000;
 
 let isRec = false,
-    doSend = true;
+    doSend = true,
+    isExiting = false;
 
 // command line arguments
 let args = process.argv;
@@ -25,8 +26,7 @@ let args = process.argv;
 // we want sync here because it is starting up and don't want to mail anyway!
 let options = JSON.parse(fs.readFileSync(args[2]).toString());
 
-let pir = new Gpio(sensorPin, 'in', 'both');
-let led = new Leds((typeof options.useLight !== 'undefined' && options.useLight), ledPin);
+let led = new Leds((typeof options.useLight !== 'undefined' && options.useLight), ledPin, gpioChip);
 
 const Sendmail = new Mailer();
 Sendmail.setupTransport(options.email.host, options.email.port, options.email.auth.user, options.email.auth.pass, options.secure);
@@ -102,7 +102,46 @@ function watchCB(err, value) {
         });
     }
 }
-pir.watch(watchCB);
+function startGpioWatch(chip, pin, cb) {
+    const proc = spawn('gpiomon', ['-c', chip, '-C', 'pi-camera-pir', '-e', 'both', '-F', '%e', String(pin)]);
+    let buffer = '';
+
+    proc.stdout.on('data', function (chunk) {
+        buffer += chunk.toString();
+        const lines = buffer.split('\n');
+        buffer = lines.pop();
+
+        for (const line of lines) {
+            const event = line.trim();
+            if (event === '1') {
+                cb(null, 1);
+            } else if (event === '2') {
+                cb(null, 0);
+            }
+        }
+    });
+
+    proc.stderr.on('data', function (chunk) {
+        const msg = chunk.toString().trim();
+        if (msg) {
+            cb(new Error(msg));
+        }
+    });
+
+    proc.on('error', function (err) {
+        cb(err);
+    });
+
+    proc.on('close', function (code, signal) {
+        if (!isExiting) {
+            logger.info(`gpiomon exited (code=${code}, signal=${signal})`);
+        }
+    });
+
+    return proc;
+}
+
+const pir = startGpioWatch(gpioChip, sensorPin, watchCB);
 
 const listener = messenger.createListener(options.listenPort);
 listener.on(options.listenMessage, function (m, data) {
@@ -125,10 +164,13 @@ process.on('SIGINT', exit);
 
 function exit(code) {
 
+    isExiting = true;
     if (code) {
         logger.info('Exiting on code: ' + code);
     }
-    pir.unexport();
+    if (pir && !pir.killed) {
+        pir.kill();
+    }
     led.cleanup();
 
     process.exit();
