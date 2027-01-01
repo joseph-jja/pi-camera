@@ -1,5 +1,8 @@
 // expect chrome-content-scripts to exit and also work
-import serial from "../../chrome-content-scripts/onstep/serialcom/build/Release/serialcom.node";
+import { createRequire } from 'node:module';
+const require = createRequire(import.meta.url);
+
+const serial = require("../../chrome-content-scripts/onstep/serialcom/build/Release/serialcom.node");
 
 function pad3(n) {
   const clamped = Math.max(0, Math.min(255, Math.round(n)));
