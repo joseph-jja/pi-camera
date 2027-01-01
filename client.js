@@ -1,22 +1,21 @@
-var client,
-    fs = require('fs'),
-    config, args,
-    msg = {
+const fs = require('fs');
+const messenger = require('messenger');
+let msg = {
         changeMode: 'status'
     },
-    messenger = require('messenger');
 
 // get args and read config 
-args = process.argv;
-config = JSON.parse(fs.readFileSync(args[2]));
+const args = process.argv;
+const config = JSON.parse(fs.readFileSync(args[2]));
 
-client = messenger.createSpeaker(config.listenPort);
+const client = messenger.createSpeaker(config.listenPort);
 
 if (args[3]) {
     msg = {
         changeMode: config.changeModeKey
     };
 }
+
 setTimeout(function () {
     client.send(config.listenMessage, msg, function (resp) {
         console.log(`Done: ${JSON.stringify(resp)}`);
